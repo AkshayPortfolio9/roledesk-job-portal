@@ -1,0 +1,12 @@
+{
+  "name": "roledesk-job-portal",
+  "version": "1.0.0",
+  "description": "Personal job applying portal, live vacancy aggregator, and auto-apply queue for Data Analyst roles",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RoleDesk, Data Analyst Job Applying Portal</title>
+  <meta name="description" content="Personal job applying portal, live vacancy scanner, and auto-apply queue for Akshay Tiwari (Data Analyst).">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;500&family=Host+Grotesk:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar__inner">
+      <a class="brand" href="?view=queue" aria-label="RoleDesk home">
+        <svg class="brand__mark" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <rect x="2" y="2" width="16" height="16" rx="3" stroke="currentColor" stroke-width="1.5"></rect>
+          <path d="M6 7h8M6 10h5M6 13h7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
+        </svg>
+        <span class="brand__name">RoleDesk</span>
+      </a>
+
+      <nav class="tabs" aria-label="Workspace sections">
+        <button type="button" class="tab" data-view="queue" aria-current="page">Queue</button>
+        <button type="button" class="tab" data-view="portals">Portals</button>
+        <button type="button" class="tab" data-view="tracker">Tracker</button>
+        <button type="button" class="tab" data-view="settings">Profile &amp; rules</button>
+      </nav>
+
+      <div class="topbar__actions">
+        <span class="scan-stamp measured" id="last-scan-reading" role="status" aria-live="polite">Not scanned yet</span>
+        <button type="button" class="btn btn--primary" id="btn-scan">Scan portals</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container workspace" id="main-content">
+    <noscript>
+      <div class="notice notice--error">
+        JavaScript is required to scan live portals and manage the auto-apply queue.
+      </div>
+    </noscript>
+
+    <!-- Undo banner for reversible deletions -->
+    <div class="undo-bar" id="undo-bar" hidden role="status" aria-live="polite">
+      <span id="undo-message">Removed application from tracker.</span>
+      <button type="button" class="btn btn--quiet" id="btn-undo">Undo</button>
+    </div>
+
+    <!-- VIEW 1: AUTO-APPLY QUEUE -->
+    <section class="view" id="view-queue" aria-labelledby="heading-queue">
+      <div class="view-head">
+        <div>
+          <h1 id="heading-queue">Vacancy queue</h1>
+          <p class="view-sub" id="candidate-line">Akshay Tiwari, Data Analyst in Ghaziabad. Live openings scored against Resume-AkshayTiwari.pdf.</p>
+        </div>
+        <div class="view-head__actions">
+          <a class="btn btn--quiet" href="/api/resume" target="_blank" rel="noopener">Resume PDF</a>
+          <button type="button" class="btn btn--quiet" id="btn-run-auto-apply">Prepare queued packets</button>
+        </div>
+      </div>
+
+      <dl class="readings" aria-label="Queue readings">
+        <div class="reading-cell">
+          <dt>Live vacancies</dt>
+          <dd class="measured reading-val" id="stat-vacancies">0</dd>
+        </div>
+        <div class="reading-cell">
+          <dt>Queued for apply</dt>
+          <dd class="measured reading-val reading-val--accent" id="stat-queued">0</dd>
+        </div>
+        <div class="reading-cell">
+          <dt>Packets ready</dt>
+          <dd class="measured reading-val reading-val--cool" id="stat-ready">0</dd>
+        </div>
+        <div class="reading-cell">
+          <dt>Applied</dt>
+          <dd class="measured reading-val reading-val--ok" id="stat-applied">0</dd>
+        </div>
+      </dl>
+
+      <form class="filter-bar" id="queue-filters" novalidate>
+        <div class="field">
+          <label for="filter-q">Search role or company</label>
+          <input id="filter-q" name="q" type="search" class="input" placeholder="Power BI, SQL, Razorpay">
+        </div>
+        <div class="field">
+          <label for="filter-portal">Portal source</label>
+          <select id="filter-portal" name="portal" class="input">
+            <option value="">All portals</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="filter-score">Minimum match</label>
+          <select id="filter-score" name="minScore" class="input">
+            <option value="0">Any score</option>
+            <option value="40">40% and above</option>
+            <option value="55">55% and above</option>
+            <option value="70">70% and above</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="filter-state">Queue state</label>
+          <select id="filter-state" name="state" class="input">
+            <option value="">All openings</option>
+            <option value="queued">Queued</option>
+            <option value="ready">Packet ready</option>
+            <option value="applied">Applied</option>
+            <option value="untracked">Not queued</option>
+          </select>
+        </div>
+      </form>
+
+      <div class="panel-surface" id="queue-surface">
+        <!-- Loading state -->
+        <div class="state-loading" id="queue-loading" hidden aria-busy="true">
+          <div class="skeleton-row"></div>
+          <div class="skeleton-row"></div>
+          <div class="skeleton-row"></div>
+          <div class="skeleton-row"></div>
+        </div>
+
+        <!-- Error state -->
+        <div class="state-box" id="queue-error" hidden role="alert">
+          <h2>Could not load vacancies</h2>
+          <p id="queue-error-text">The local server did not respond. Check that server.js is running and retry.</p>
+          <button type="button" class="btn btn--quiet" id="btn-retry-queue">Retry scan</button>
+        </div>
+
+        <!-- Empty state -->
+        <div class="state-box" id="queue-empty" hidden>
+          <h2>No vacancies in this view</h2>
+          <p id="queue-empty-text">Run a live scan to pull Data Analyst openings from connected feeds and score them against your resume.</p>
+          <button type="button" class="btn btn--quiet" id="btn-empty-scan">Scan live portals</button>
+        </div>
+
+        <!-- Full table -->
+        <div class="table-wrap" id="queue-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Match</th>
+                <th scope="col">Role and company</th>
+                <th scope="col">Portal</th>
+                <th scope="col">Location</th>
+                <th scope="col">Matched skills</th>
+                <th scope="col">Status</th>
+                <th scope="col">Action</th>
+              </tr>
+            </thead>
+            <tbody id="queue-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: CONNECTED PORTALS & IMPORT -->
+    <section class="view" id="view-portals" hidden aria-labelledby="heading-portals">
+      <div class="view-head">
+        <div>
+          <h1 id="heading-portals">Connected portals</h1>
+          <p class="view-sub">Automated JSON/ATS feeds scan in the background. Login-gated Indian and global portals open pre-filtered for your target role and location.</p>
+        </div>
+      </div>
+
+      <div class="section-block">
+        <h2>Automated live feeds</h2>
+        <div class="panel-surface">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Feed</th>
+                  <th scope="col">Type</th>
+                  <th scope="col">Last scan</th>
+                  <th scope="col">Openings</th>
+                  <th scope="col">State</th>
+                  <th scope="col">Active</th>
+                </tr>
+              </thead>
+              <tbody id="feeds-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-block">
+        <div class="section-row-head">
+          <div>
+            <h2>Direct portal launchers</h2>
+            <p class="view-sub">Every link opens filtered for your primary role and location from Profile &amp; rules.</p>
+          </div>
+        </div>
+        <div class="panel-surface">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Portal</th>
+                  <th scope="col">Region</th>
+                  <th scope="col">Apply method</th>
+                  <th scope="col">Coverage</th>
+                  <th scope="col">Open search</th>
+                </tr>
+              </thead>
+              <tbody id="external-portals-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-block">
+        <h2>Import a vacancy from Naukri, LinkedIn, or Indeed</h2>
+        <p class="view-sub">Paste any opening you find on a login-gated portal to score it against your resume, generate a tailored cover letter, and track your application.</p>
+        <form class="panel-form" id="import-job-form" novalidate>
+          <div class="form-grid">
+            <div class="field">
+              <label for="imp-title">Role title (required)</label>
+              <input id="imp-title" name="title" type="text" class="input" required aria-required="true" placeholder="Data Analyst">
+              <p class="field__help" id="imp-title-help"></p>
+            </div>
+            <div class="field">
+              <label for="imp-company">Company (required)</label>
+              <input id="imp-company" name="company" type="text" class="input" required aria-required="true" placeholder="Paytm">
+              <p class="field__help" id="imp-company-help"></p>
+            </div>
+            <div class="field">
+              <label for="imp-portal">Portal</label>
+              <select id="imp-portal" name="portal" class="input">
+                <option value="Naukri">Naukri</option>
+                <option value="LinkedIn">LinkedIn</option>
+                <option value="Indeed India">Indeed India</option>
+                <option value="Internshala">Internshala</option>
+                <option value="Foundit">Foundit</option>
+                <option value="Wellfound">Wellfound</option>
+                <option value="Instahyre">Instahyre</option>
+                <option value="Glassdoor">Glassdoor</option>
+                <option value="Cutshort">Cutshort</option>
+                <option value="Company Career Site">Company career site</option>
+              </select>
+              <p class="field__help"></p>
+            </div>
+            <div class="field">
+              <label for="imp-location">Location</label>
+              <input id="imp-location" name="location" type="text" class="input" placeholder="Noida / Hybrid">
+              <p class="field__help"></p>
+            </div>
+            <div class="field field--wide">
+              <label for="imp-url">Vacancy URL</label>
+              <input id="imp-url" name="url" type="url" class="input" placeholder="https://www.naukri.com/job-listings-...">
+              <p class="field__help" id="imp-url-help"></p>
+            </div>
+            <div class="field field--wide">
+              <label for="imp-desc">Job description snippet (for skill matching)</label>
+              <textarea id="imp-desc" name="description" class="input input--area" rows="3" placeholder="Paste key skills like Power BI, SQL, Python, DAX, Excel..."></textarea>
+              <p class="field__help"></p>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn--quiet" id="btn-import-submit">Score and add to queue</button>
+            <p class="form-status" id="import-status" aria-live="polite"></p>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- VIEW 3: APPLICATION TRACKER -->
+    <section class="view" id="view-tracker" hidden aria-labelledby="heading-tracker">
+      <div class="view-head">
+        <div>
+          <h1 id="heading-tracker">Application ledger</h1>
+          <p class="view-sub">Every auto-queued, prepared, and submitted application with timestamped audit entries.</p>
+        </div>
+      </div>
+
+      <div class="panel-surface">
+        <div class="state-box" id="tracker-empty" hidden>
+          <h2>No applications tracked yet</h2>
+          <p>Queue a live opening from the Vacancy queue or import a role from Portals to start your ledger.</p>
+          <button type="button" class="btn btn--quiet" id="btn-go-queue">Open vacancy queue</button>
+        </div>
+
+        <div class="table-wrap" id="tracker-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Score</th>
+                <th scope="col">Role and company</th>
+                <th scope="col">Portal</th>
+                <th scope="col">Stage</th>
+                <th scope="col">Last event</th>
+                <th scope="col">Updated</th>
+                <th scope="col">Controls</th>
+              </tr>
+            </thead>
+            <tbody id="tracker-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 4: PROFILE & AUTO-APPLY RULES -->
+    <section class="view" id="view-settings" hidden aria-labelledby="heading-settings">
+      <div class="view-head">
+        <div>
+          <h1 id="heading-settings">Profile and auto-apply rules</h1>
+          <p class="view-sub">Pre-loaded from Resume-AkshayTiwari.pdf. Changes re-score live openings immediately.</p>
+        </div>
+      </div>
+
+      <div class="settings-grid">
+        <form class="panel-form" id="profile-form" novalidate>
+          <h2>Candidate profile</h2>
+          <div class="form-grid">
+            <div class="field">
+              <label for="prof-name">Full name</label>
+              <input id="prof-name" name="fullName" type="text" class="input" required>
+              <p class="field__help"></p>
+            </div>
+            <div class="field">
+              <label for="prof-role">Primary role</label>
+              <input id="prof-role" name="primaryRole" type="text" class="input" required>
+              <p class="field__help"></p>
+            </div>
+            <div class="field">
+              <label for="prof-location">Base location</label>
+              <input id="prof-location" name="location" type="text" class="input">
+              <p class="field__help"></p>
+            </div>
+            <div class="field">
+              <label for="prof-email">Email</label>
+              <input id="prof-email" name="email" type="email" class="input">
+              <p class="field__help"></p>
+            </div>
+            <div class="field">
+              <label for="prof-phone">Phone</label>
+              <input id="prof-phone" name="phone" type="tel" class="input">
+              <p class="field__help"></p>
+            </div>
+            <div class="field">
+              <label for="prof-portfolio">Portfolio URL</label>
+              <input id="prof-portfolio" name="portfolio" type="url" class="input">
+              <p class="field__help"></p>
+            </div>
+            <div class="field field--wide">
+              <label for="prof-roles">Target roles (comma separated)</label>
+              <input id="prof-roles" name="targetRoles" type="text" class="input">
+              <p class="field__help">First role is used for external portal deep links.</p>
+            </div>
+            <div class="field field--wide">
+              <label for="prof-locations">Target locations (comma separated)</label>
+              <input id="prof-locations" name="targetLocations" type="text" class="input">
+              <p class="field__help">First location is used for external portal deep links.</p>
+            </div>
+            <div class="field field--wide">
+              <label for="prof-skills">Resume skills (comma separated)</label>
+              <textarea id="prof-skills" name="skills" class="input input--area" rows="3"></textarea>
+              <p class="field__help"></p>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn--quiet" id="btn-save-profile">Save profile</button>
+            <p class="form-status" id="profile-status" aria-live="polite"></p>
+          </div>
+        </form>
+
+        <form class="panel-form" id="rules-form" novalidate>
+          <h2>Auto-apply engine rules</h2>
+          <div class="form-grid">
+            <div class="field field--wide">
+              <label class="check-row" for="rule-autoqueue">
+                <input id="rule-autoqueue" name="autoQueueEnabled" type="checkbox">
+                <span>Automatically queue new vacancies above the match threshold on every scan</span>
+              </label>
+              <p class="field__help"></p>
+            </div>
+            <div class="field">
+              <label for="rule-minscore">Minimum auto-queue score (%)</label>
+              <input id="rule-minscore" name="minMatchScore" type="number" min="10" max="95" class="input">
+              <p class="field__help"></p>
+            </div>
+            <div class="field">
+              <label for="rule-interval">Background scan interval (minutes)</label>
+              <input id="rule-interval" name="autoScanMinutes" type="number" min="5" max="240" class="input">
+              <p class="field__help"></p>
+            </div>
+            <div class="field field--wide">
+              <label for="rule-exclude">Excluded title keywords (comma separated)</label>
+              <input id="rule-exclude" name="excludedKeywords" type="text" class="input">
+              <p class="field__help">Penalizes senior or unrelated titles so they stay out of your auto-queue.</p>
+            </div>
+            <div class="field field--wide">
+              <label for="rule-webhook">Direct auto-apply webhook URL (optional)</label>
+              <input id="rule-webhook" name="applyWebhookUrl" type="url" class="input" placeholder="https://hook.example.com/apply">
+              <p class="field__help">If set, queued jobs POST your candidate JSON and tailored cover letter automatically.</p>
+            </div>
+            <div class="field">
+              <label for="rule-adzuna-id">Adzuna India App ID (optional)</label>
+              <input id="rule-adzuna-id" name="adzunaAppId" type="text" class="input" placeholder="Free key from developer.adzuna.com">
+              <p class="field__help"></p>
+            </div>
+            <div class="field">
+              <label for="rule-adzuna-key">Adzuna India App Key (optional)</label>
+              <input id="rule-adzuna-key" name="adzunaAppKey" type="password" class="input" autocomplete="off">
+              <p class="field__help"></p>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn--quiet" id="btn-save-rules">Save engine rules</button>
+            <p class="form-status" id="rules-status" aria-live="polite"></p>
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <!-- NATIVE DIALOG: APPLICATION PACKET & 1-CLICK APPLY -->
+  <dialog class="packet-dialog" id="packet-dialog" aria-labelledby="dlg-title">
+    <div class="dialog-head">
+      <div>
+        <h2 id="dlg-title">Application packet</h2>
+        <p class="dialog-meta" id="dlg-meta"></p>
+      </div>
+      <button type="button" class="btn btn--quiet" id="btn-close-dialog">Close</button>
+    </div>
+
+    <div class="dialog-body">
+      <div class="dialog-section">
+        <div class="section-row-head">
+          <h3>Tailored cover letter</h3>
+          <button type="button" class="btn btn--quiet" id="btn-copy-letter">Copy letter</button>
+        </div>
+        <textarea id="dlg-letter" class="input input--area input--mono-note" rows="9" aria-label="Tailored cover letter"></textarea>
+      </div>
+
+      <div class="dialog-section">
+        <h3>Quick screening answers</h3>
+        <dl class="qa-list" id="dlg-qa"></dl>
+      </div>
+
+      <div class="dialog-section">
+        <h3>Audit trail</h3>
+        <ol class="trail" id="dlg-trail"></ol>
+      </div>
+    </div>
+
+    <div class="dialog-foot">
+      <a class="btn btn--quiet" id="dlg-open-portal" href="#" target="_blank" rel="noopener">Open portal to submit</a>
+      <div class="dialog-foot__right">
+        <button type="button" class="btn btn--quiet" id="btn-mark-skipped">Skip</button>
+        <button type="button" class="btn btn--primary" id="btn-mark-applied">Mark as applied</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="/js/app.js" defer></script>
+</body>
+</html>
